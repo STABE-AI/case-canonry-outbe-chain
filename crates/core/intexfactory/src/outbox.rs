@@ -1,7 +1,9 @@
 //! The outbox of IntexFactory and its `flush()`, which the begin-block step calls after the Cycle.
 
 use crate::transport::outbox::{Label, Message, Outcome};
-use crate::transport::wire::{MSG_INTEX_SERIES, MSG_INTEX_SERIES_CALL_NOTICE};
+use crate::transport::wire::{
+    MSG_INTEX_SERIES, MSG_INTEX_SERIES_CALL_NOTICE, MSG_INTEX_SERIES_SYNC,
+};
 use alloy_primitives::{Bytes, FixedBytes, LogData, B256};
 use alloy_sol_types::{SolCall, SolEvent, SolValue};
 use outbe_primitives::block::BlockRuntimeContext;
@@ -36,18 +38,28 @@ pub(crate) fn push_to(
 pub(crate) fn flush(storage: &StorageHandle<'_>) -> Result<()> {
     let now = storage.timestamp()?.saturating_to::<u64>();
     let chains = crate::targets::series_target_chains(storage)?;
-    IntexFactoryContract::new(storage.clone()).outbox().flush(
+    let outbox = IntexFactoryContract::new(storage.clone()).outbox();
+    outbox.drop_messages(
         storage,
-        &chains,
-        now,
+        &crate::targets::off_target_chains(storage)?,
         SWEEP_WRITES_PER_BLOCK,
-        |outcome| {
-            for log in logs(outcome) {
-                storage.emit_event(INTEX_FACTORY_ADDRESS, log)?;
-            }
-            Ok(())
+        |chain_id, label| {
+            crate::runtime::emit_event(
+                storage,
+                IIntexFactory::IntexSeriesMessageDropped {
+                    dstChainId: chain_id,
+                    msgType: label.msg_type,
+                    emissionDay: label.emission_day,
+                },
+            )
         },
-    )
+    )?;
+    outbox.flush(storage, &chains, now, SWEEP_WRITES_PER_BLOCK, |outcome| {
+        for log in logs(outcome) {
+            storage.emit_event(INTEX_FACTORY_ADDRESS, log)?;
+        }
+        Ok(())
+    })
 }
 
 /// The series ids that a call notice carries: `abi.encode(emissionDay, calledAt, seriesIds)`
@@ -100,6 +112,12 @@ fn sent_logs(label: Label, chain_id: u32, send_id: B256, payload: &Bytes) -> Vec
                 .encode_log_data()
             })
             .collect(),
+        MSG_INTEX_SERIES_SYNC => vec![IIntexFactory::IntexSeriesSyncSent {
+            sendId: send_id,
+            dstChainId: chain_id,
+            seriesCount: label.fields[0],
+        }
+        .encode_log_data()],
         _ => Vec::new(),
     }
 }
@@ -132,6 +150,12 @@ fn failed_logs(
                 .encode_log_data()
             })
             .collect(),
+        MSG_INTEX_SERIES_SYNC => vec![IIntexFactory::IntexSeriesSyncSendFailed {
+            dstChainId: chain_id,
+            failures,
+            errorData: error_data,
+        }
+        .encode_log_data()],
         _ => Vec::new(),
     }
 }

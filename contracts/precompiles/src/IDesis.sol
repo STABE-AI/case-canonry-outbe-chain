@@ -29,6 +29,11 @@ interface IDesis {
     error InvalidPageIndexOrTotal();
     error ScheduleTimestampExceedsU32();
     error DateStep(uint8 kind, uint32 dateKey);
+    error TargetChainModeUnchanged(uint32 chainId, uint8 mode);
+    error TargetChainUnknownToHyperlane(uint32 chainId);
+    error TargetChainOutboxNotEmpty(uint32 chainId);
+    error TargetChainNotInSeries(uint32 chainId);
+    error TargetChainInOpenDay(uint32 chainId, uint32 emissionDay);
 
     /// @notice Auction lifecycle stages. Values map 1:1 to the Rust `AuctionStage` enum.
     enum AuctionStage {
@@ -54,7 +59,8 @@ interface IDesis {
     ///         Reverts only for a caller other than the hub and for a day before its reveal.
     function receiveMessage(bytes32 receiveId, bytes calldata sender, bytes calldata payload) external returns (bytes4);
 
-    /// @notice Sends the due messages of the outbox to the target chains. Anyone may call it.
+    /// @notice Sends the due messages of the outbox to the target chains and drops those of a
+    ///         chain in Off. Anyone may call it.
     function flush() external;
 
     /// @notice The first message of the outbox of `chainId`: its type and day, the messages
@@ -117,6 +123,9 @@ interface IDesis {
         uint32 totalPages,
         uint32 winnersCount
     );
+
+    /// @notice A message to `dstChainId` was dropped unsent: the chain is Off.
+    event IntexAuctionMessageDropped(uint32 indexed dstChainId, uint8 msgType, uint32 emissionDay);
 
     /// @notice A try to send the message failed; `failures` counts the failed tries in a row.
     event IntexAuctionStartSendFailed(

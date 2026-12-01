@@ -37,6 +37,8 @@ interface IIntexFactory {
     error MiningSequenceOverflow();
     error MinedUnitsExceedSeries();
     error IntexNotFound();
+    error InvalidTargetChain(uint32 chainId);
+    error TooManyTargetChains();
     error IntexNotIssued();
     error DateStep(uint8 kind, uint32 dateKey);
 
@@ -133,7 +135,8 @@ interface IIntexFactory {
     /// @notice The chains in Auctions that `emissionDay` started on; empty before its start.
     function targetsOf(uint32 emissionDay) external view returns (uint32[] memory);
 
-    /// @notice Sends the due messages of the outbox to the target chains. Anyone may call it.
+    /// @notice Sends the due messages of the outbox to the target chains and drops those of a
+    ///         chain in Off. Anyone may call it.
     function flush() external;
 
     /// @notice The first message of the outbox of `chainId`: its type and day, the messages
@@ -176,6 +179,9 @@ interface IIntexFactory {
         uint256 forfeitedAmountMinor
     );
 
+    /// @notice A vote set the mode of `chainId`: 0 Off, 1 Series, 2 Auctions.
+    event IntexTargetChainModeSet(uint32 indexed chainId, uint8 mode);
+
     /// @notice `sendId` is the Hyperlane message id that CrosschainBridge returned.
     event IntexSeriesSent(
         bytes32 indexed sendId,
@@ -187,6 +193,9 @@ interface IIntexFactory {
     );
     event IntexSeriesCallNoticeSent(bytes32 indexed sendId, bytes14 indexed seriesId, uint32 indexed dstChainId);
 
+    /// @notice A sync message carrying `seriesCount` series was sent to `dstChainId`.
+    event IntexSeriesSyncSent(bytes32 indexed sendId, uint32 indexed dstChainId, uint32 seriesCount);
+
     /// @notice A try to send the message failed; `failures` counts the failed tries in a row.
     event IntexSeriesSendFailed(
         uint32 indexed emissionDay, uint32 indexed dstChainId, uint32 pageIndex, uint32 failures, bytes errorData
@@ -194,6 +203,10 @@ interface IIntexFactory {
     event IntexSeriesCallNoticeSendFailed(
         bytes14 indexed seriesId, uint32 indexed dstChainId, uint32 failures, bytes errorData
     );
+    event IntexSeriesSyncSendFailed(uint32 indexed dstChainId, uint32 failures, bytes errorData);
+
+    /// @notice A message to `dstChainId` was dropped unsent: the chain is Off.
+    event IntexSeriesMessageDropped(uint32 indexed dstChainId, uint8 msgType, uint32 emissionDay);
 
     /// @notice `amountMinor` native COEN (18 decimals) of `emissionDay`'s auction proceeds from
     ///         `srcChainId` was burned.
